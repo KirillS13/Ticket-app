@@ -11,7 +11,7 @@ import (
 func (app Application) route(jwtSecret string) {
 
 	app.server.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins: []string{"*"},
+		AllowOrigins: []string{"http://localhost:3001", "http://localhost:5173"},
 		AllowMethods: []string{"GET", "POST", "DELETE", "OPTIONS"},
 		AllowHeaders: []string{"Content-Type", "Authorization"},
 	}))
@@ -31,4 +31,5 @@ func (app Application) route(jwtSecret string) {
 	protected.POST("/events/create", app.handler.CreateEvent)
 	protected.POST("/events/:id/hold", app.handler.HoldSeat)
 	protected.POST("/events/:id/release", app.handler.ReleaseSeats)
+	protected.POST("/bookings/checkin", app.handler.CheckIn)
 }

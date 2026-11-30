@@ -27,7 +27,7 @@ type CreateEventRequest struct {
 }
 
 type HoldRequest struct {
-	Seats []HoldSeat `json:"seat"`
+	Seats []HoldSeat `json:"seats"`
 }
 
 type HoldSeat struct {
@@ -40,5 +40,9 @@ type ReleaseSeat struct {
 	Column int `json:"column"`
 }
 type ReleaseRequest struct {
-	Seats []ReleaseSeat `json:"seat"`
+	Seats []ReleaseSeat `json:"seats"`
+}
+
+type CheckInRequest struct {
+	BookingID int64 `json:"booking_id"`
 }

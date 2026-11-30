@@ -69,6 +69,28 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
     depends_on:
       - prometheus
+
+  rabbitmq:
+      image: rabbitmq:3-management-alpine
+      container_name: ticket_rabbitmq
+      ports:
+        - "5672:5672"
+        - "15672:15672"
+      environment:
+        RABBITMQ_DEFAULT_USER: login
+        RABBITMQ_DEFAULT_PASS: password
+      healthcheck:
+        test: rabbitmq-diagnostics -q ping
+        timeout: 5s
+        interval: 5s
+        retries: 3
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name:   ticket_mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 volumes:
   postgres_data:
   redis_data:

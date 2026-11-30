@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package qr;
+
+option go_package = "Ticket-app/pkg/pb/qr;qrpb";
+
+service QRService{
+  rpc GenerateQR (GenerateQRRequest) returns (GenerateQRResponse);
+}
+
+message GenerateQRRequest{
+  int64 booking_id = 1;
+  int64 user_id = 2;
+  string event_name = 3;
+  string seat_info = 4;
+}
+
+message GenerateQRResponse{
+  bytes qr_image = 1;
+}

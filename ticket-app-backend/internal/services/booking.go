@@ -3,11 +3,13 @@ package services
 import (
 	"Ticket-app/internal/domain"
 	"Ticket-app/internal/metrics"
+	"Ticket-app/internal/queue"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,7 +17,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func (service *Service) BookTicket(ctx context.Context, userId int64, eventId int64, seats []domain.ReleaseSeat) (err error) {
+func (service *Service) BookTicket(ctx context.Context, userId int64, eventId int64, seats []domain.ReleaseSeat, publisher *queue.Publisher) (err error) {
 	defer func() {
 		if errors.Is(err, domain.ErrTicketBooked) {
 			metrics.BookingTotal.WithLabelValues("booked").Inc()
@@ -31,9 +33,12 @@ func (service *Service) BookTicket(ctx context.Context, userId int64, eventId in
 		}
 		metrics.BookingTotal.WithLabelValues("failed").Inc()
 	}()
+
 	keys := make([]string, 0, len(seats))
 	for _, seat := range seats {
 		key := fmt.Sprintf("hold:event:%d:seat:%d-%d", eventId, seat.Row, seat.Column)
+		allKeys, _ := service.redisClient.Keys(ctx, "hold:*").Result()
+		log.Printf("BOOKING DEBUG: looking for key=%q, userId=%d, existing hold keys in redis=%v", key, userId, allKeys)
 		id, err := service.redisClient.Get(ctx, key).Int64()
 		if err != nil {
 			if errors.Is(err, redis.Nil) {
@@ -47,7 +52,7 @@ func (service *Service) BookTicket(ctx context.Context, userId int64, eventId in
 
 		keys = append(keys, key)
 	}
-
+	events := make([]domain.TicketBookedEvent, 0, len(seats))
 	tx, err := service.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("create transaction: %w", err)
@@ -84,13 +89,18 @@ func (service *Service) BookTicket(ctx context.Context, userId int64, eventId in
 
 		expiresAt := time.Now().Add(7 * 24 * time.Hour)
 		insertBookingReq := `
-			INSERT INTO bookings (user_id, event_id, seat_id, created_at, expires_at, status) 
-			VALUES ($1, $2, $3, $4, $5, $6)`
-
-		_, err = tx.Exec(ctx, insertBookingReq, userId, eventId, seatId, time.Now(), expiresAt, "CONFIRMED")
+			INSERT INTO bookings (user_id, event_id, seat_id, created_at, expires_at, status)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`
+		var bookingId int64
+		err = tx.QueryRow(ctx, insertBookingReq, userId, eventId, seatId, time.Now(), expiresAt, "CONFIRMED").Scan(&bookingId)
 		if err != nil {
 			return fmt.Errorf("failed to insert booking: %w", err)
 		}
+		events = append(events, domain.TicketBookedEvent{
+			BookingId: bookingId,
+			UserId:    userId,
+			SeatInfo:  fmt.Sprintf("Row %d Seat %d", seat.Row, seat.Column),
+		})
 	}
 
 	if err = tx.Commit(ctx); err != nil {
@@ -101,6 +111,21 @@ func (service *Service) BookTicket(ctx context.Context, userId int64, eventId in
 	if err != nil {
 		log.Printf("failed to delete hold keys from redis: %v", err)
 	}
+	var eventName string
+	var email string
+	req := `SELECT e.name, u.email FROM events e, users u WHERE e.id = $1 AND u.id = $2`
+	queryErr := service.db.QueryRow(ctx, req, eventId, userId).Scan(&eventName, &email)
+	if queryErr != nil {
+		log.Printf("failed to query events: %v", err)
+	}
+	for _, event := range events {
+		event.EventName = eventName
+		event.UserEmail = email
+		if pubErr := publisher.PublishTicketBooked(ctx, event); pubErr != nil {
+			log.Printf("failed to publish event (booking_id=%d): %v", event.BookingId, pubErr)
+		}
+	}
+
 	return nil
 }
 
@@ -177,10 +202,12 @@ func (service *Service) DeleteBooking(ctx context.Context, bookingId int64, user
 }
 
 func (service *Service) HoldSeat(ctx context.Context, seats []domain.HoldSeat, eventID int64, userID int64) error {
+
 	lockedSeats := make([]string, 0, len(seats))
 	for _, seat := range seats {
 		key := fmt.Sprintf("hold:event:%d:seat:%d-%d", eventID, seat.Row, seat.Column)
 		ok, err := service.redisClient.SetNX(ctx, key, userID, time.Minute*5).Result()
+		log.Printf("HOLD DEBUG: set key=%q for userId=%d", key, userID)
 		if err != nil || !ok {
 			if len(lockedSeats) > 0 {
 				_ = service.redisClient.Del(ctx, lockedSeats...).Err()
@@ -191,6 +218,40 @@ func (service *Service) HoldSeat(ctx context.Context, seats []domain.HoldSeat, e
 			return domain.ErrAlreadyHeld
 		}
 		lockedSeats = append(lockedSeats, key)
+	}
+
+	rollbackHolds := func() {
+		if len(lockedSeats) > 0 {
+			_ = service.redisClient.Del(ctx, lockedSeats...).Err()
+		}
+	}
+
+	var eventExists bool
+	err := service.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE id = $1)`, eventID).Scan(&eventExists)
+	if err != nil {
+		rollbackHolds()
+		return fmt.Errorf("check event exists: %w", err)
+	}
+	if !eventExists {
+		rollbackHolds()
+		return domain.NotFound
+	}
+	for _, seat := range seats {
+		var status string
+		req := `SELECT status FROM seats WHERE  event_id = $1 AND row_number = $2 AND line_number = $3`
+		err := service.db.QueryRow(ctx, req, eventID, seat.Row, seat.Column).Scan(&status)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			rollbackHolds()
+			return fmt.Errorf("Failed to hold seat: %w", err)
+		}
+		if status == "booked" {
+			rollbackHolds()
+			return domain.ErrTicketBooked
+		}
+
 	}
 
 	return nil
@@ -223,5 +284,31 @@ func (service *Service) ReleaseSeat(ctx context.Context, seats []domain.ReleaseS
 		}
 	}
 
+	return nil
+}
+
+func (service *Service) CheckInBookings(ctx context.Context, bookingID int64) error {
+	query := `UPDATE bookings SET status = 'USED', updated_at = NOW() WHERE id = $1 AND LOWER(status) IN ('confirmed', 'booked')`
+	resp, err := service.db.Exec(ctx, query, bookingID)
+	if err != nil {
+		return fmt.Errorf("Failed to check booking: %w", err)
+	}
+
+	rowsAffected := resp.RowsAffected()
+	if rowsAffected == 0 {
+		var currentStatus string
+		req := `SELECT status FROM bookings WHERE id = $1`
+		err = service.db.QueryRow(ctx, req, bookingID).Scan(&currentStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrBookingNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("Failed to check booking: %w", err)
+		}
+		if strings.ToLower(currentStatus) == "used" {
+			return domain.ErrBookingAlreadyUsed
+		}
+		return domain.ErrBookingInvalidStatus
+	}
 	return nil
 }

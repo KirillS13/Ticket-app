@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"Ticket-app/internal/queue"
 	"Ticket-app/internal/services"
 	"net/http"
 
@@ -8,7 +9,8 @@ import (
 )
 
 type Handler struct {
-	Service *services.Service
+	Service   *services.Service
+	Publisher *queue.Publisher
 }
 
 func (h *Handler) HealthCheck(c echo.Context) error {

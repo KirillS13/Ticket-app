@@ -9,14 +9,36 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
     AlertCircle, CalendarDays, Check, CheckCircle2, ChevronRight, Clock3, HelpCircle, LayoutGrid,
-    LogIn, LogOut, Menu, Plus, Search, Settings2, Ticket, UserRound, Users, X,
+    LogIn, LogOut, Menu, Plus, QrCode, Search, Settings2, Ticket, Users, X,
 } from 'lucide-react'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
 
-type EventItem = { id: number; name: string; room: string; price: number; date: string; time: string; color: string; attendees: string }
-type Booking = { id: number; event: string; date: string; seat: string; room: string; price: number; status: string }
-type ToastNotification = { message: string; type: 'error' | 'success' }
+type EventItem = {
+    id: number
+    name: string
+    room: string
+    price: number
+    date: string
+    time: string
+    color: string
+    attendees: string
+}
+
+type Booking = {
+    id: number
+    event: string
+    date: string
+    seat: string
+    room: string
+    price: number
+    status: string
+}
+
+type ToastNotification = {
+    message: string
+    type: 'error' | 'success'
+}
 
 const fallbackEvents: EventItem[] = [
     { id: 1, name: 'The Midnight Echoes', room: 'Main Hall', price: 48, date: 'Oct 28, 2026', time: '8:00 PM', color: 'violet', attendees: '2.4k' },
@@ -26,6 +48,17 @@ const fallbackEvents: EventItem[] = [
 ]
 
 const COLOR_PALETTE = ['bg-violet-500', 'bg-cyan-500', 'bg-orange-500', 'bg-pink-500']
+
+function formatEventDateTime(startTime?: string, fallbackDate = 'Oct 28, 2026', fallbackTime = '8:00 PM') {
+    if (!startTime) return { date: fallbackDate, time: fallbackTime }
+    const parsed = new Date(startTime)
+    if (Number.isNaN(parsed.getTime())) return { date: fallbackDate, time: fallbackTime }
+
+    return {
+        date: parsed.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
+        time: parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+    }
+}
 
 function Stat({ icon: Icon, label, value }: { icon: typeof Ticket; label: string; value: string }) {
     return (
@@ -41,7 +74,15 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Ticket; label: string
     )
 }
 
-function Bookings({ bookings, onCancel }: { bookings: Booking[]; onCancel: (id: number) => void }) {
+function Bookings({
+                      bookings,
+                      onCancel,
+                      onCheckIn,
+                  }: {
+    bookings: Booking[]
+    onCancel: (id: number) => void
+    onCheckIn: (id: number) => void
+}) {
     if (bookings.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-16 text-center">
@@ -55,25 +96,36 @@ function Bookings({ bookings, onCancel }: { bookings: Booking[]; onCancel: (id: 
     return (
         <div className="grid gap-4 md:grid-cols-2">
             {bookings.map((booking) => {
-                const isCancelled = booking.status === 'cancelled'
+                const statusLower = booking.status?.toLowerCase()
+                const isCancelled = statusLower === 'cancelled'
+                const isUsed = statusLower === 'used'
+                const isInactive = isCancelled || isUsed
                 const colorClass = COLOR_PALETTE[booking.id % COLOR_PALETTE.length]
 
                 return (
                     <Card
                         key={booking.id}
                         className={`relative overflow-hidden transition-all ${
-                            isCancelled ? 'opacity-50 grayscale border-zinc-800 bg-zinc-950/40' : ''
+                            isInactive ? 'opacity-60 grayscale border-zinc-800 bg-zinc-950/40' : ''
                         }`}
                     >
-                        <div className={`h-2 ${isCancelled ? 'bg-zinc-700' : colorClass}`} />
+                        <div className={`h-2 ${isInactive ? 'bg-zinc-700' : colorClass}`} />
                         <CardHeader className="pb-2">
                             <div className="flex items-start justify-between gap-2">
                                 <div>
                                     <div className="flex items-center gap-2 mb-2">
                                         <Badge variant="outline">{booking.room}</Badge>
+                                        <Badge variant="outline" className="font-mono text-[10px]">
+                                            #{booking.id}
+                                        </Badge>
                                         {isCancelled && (
                                             <Badge variant="destructive" className="bg-red-500/20 text-red-400 border-red-500/30">
                                                 Cancelled
+                                            </Badge>
+                                        )}
+                                        {isUsed && (
+                                            <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30">
+                                                Used
                                             </Badge>
                                         )}
                                     </div>
@@ -81,15 +133,26 @@ function Bookings({ bookings, onCancel }: { bookings: Booking[]; onCancel: (id: 
                                         {booking.event}
                                     </CardTitle>
                                 </div>
-                                {!isCancelled && (
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="text-xs text-destructive hover:bg-destructive/10"
-                                        onClick={() => onCancel(booking.id)}
-                                    >
-                                        Cancel
-                                    </Button>
+                                {!isInactive && (
+                                    <div className="flex items-center gap-1">
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            className="text-xs gap-1.5"
+                                            onClick={() => onCheckIn(booking.id)}
+                                        >
+                                            <QrCode className="size-3.5" />
+                                            Check in
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            className="text-xs text-destructive hover:bg-destructive/10"
+                                            onClick={() => onCancel(booking.id)}
+                                        >
+                                            Cancel
+                                        </Button>
+                                    </div>
                                 )}
                             </div>
                         </CardHeader>
@@ -112,9 +175,20 @@ export default function Page() {
     const [occupiedSeats, setOccupiedSeats] = useState<string[]>([])
     const [bookings, setBookings] = useState<Booking[]>([])
     const [authOpen, setAuthOpen] = useState(false)
+    const [createEventOpen, setCreateEventOpen] = useState(false)
     const [mockMode, setMockMode] = useState(false)
     const [search, setSearch] = useState('')
     const [menuOpen, setMenuOpen] = useState(false)
+    const [bookingLoading, setBookingLoading] = useState(false)
+
+    // Форма создания мероприятия (POST /events/create)
+    const [newEventName, setNewEventName] = useState('')
+    const [newEventRoom, setNewEventRoom] = useState('Main Hall')
+    const [newEventPrice, setNewEventPrice] = useState('250')
+    const [newEventRows, setNewEventRows] = useState('15')
+    const [newEventCols, setNewEventCols] = useState('15')
+    const [newEventStartTime, setNewEventStartTime] = useState('')
+    const [creatingEvent, setCreatingEvent] = useState(false)
 
     const [toast, setToast] = useState<ToastNotification | null>(null)
 
@@ -135,6 +209,7 @@ export default function Page() {
         if (savedToken) setToken(savedToken)
     }, [])
 
+    // GET /events
     const fetchEvents = async () => {
         if (mockMode) return
         try {
@@ -143,16 +218,20 @@ export default function Page() {
                 const data = await res.json()
                 if (Array.isArray(data) && data.length > 0) {
                     setEventsList(
-                        data.map((item: any) => ({
-                            id: item.id,
-                            name: item.name || item.title || `Event #${item.id}`,
-                            room: item.room || item.venue || 'Main Hall',
-                            price: item.price || 48,
-                            date: item.date || 'Oct 28, 2026',
-                            time: item.time || '8:00 PM',
-                            color: item.color || 'violet',
-                            attendees: item.attendees || '1.0k',
-                        }))
+                        data.map((item: any, idx: number) => {
+                            const { date, time } = formatEventDateTime(item.start_time, item.date, item.time)
+                            const rawId = item.id ?? item.ID ?? item.event_id ?? idx + 1
+                            return {
+                                id: Number(rawId),
+                                name: item.name || item.title || `Event #${rawId}`,
+                                room: item.room || item.venue || 'Main Hall',
+                                price: Number(item.price ?? 48),
+                                date,
+                                time,
+                                color: item.color || 'violet',
+                                attendees: item.attendees || '1.0k',
+                            }
+                        })
                     )
                 }
             }
@@ -161,14 +240,27 @@ export default function Page() {
         }
     }
 
+    // GET /events/:id/seats
     const fetchOccupiedSeats = async (eventId: number) => {
         if (mockMode) return
         try {
-            const res = await fetch(`${API_URL}/events/${eventId}/seats`)
+            const res = await fetch(`${API_URL}/events/${Number(eventId)}/seats`)
             if (res.ok) {
                 const data = await res.json()
                 if (Array.isArray(data)) {
-                    setOccupiedSeats(data.map((s: any) => (typeof s === 'string' ? s : `${s.row_number || s.row}-${s.line_number || s.line}`)))
+                    const taken = data
+                        .filter((s: any) => {
+                            if (typeof s === 'string') return true
+                            if (!s.status) return true
+                            const st = String(s.status).toLowerCase()
+                            return st === 'booked' || st === 'held' || st === 'occupied' || st === 'reserved'
+                        })
+                        .map((s: any) =>
+                            typeof s === 'string'
+                                ? s
+                                : `${s.row_number ?? s.row}-${s.column ?? s.col ?? s.line_number ?? s.line}`
+                        )
+                    setOccupiedSeats(taken)
                 }
             }
         } catch (err) {
@@ -176,6 +268,7 @@ export default function Page() {
         }
     }
 
+    // GET /bookings/me
     const fetchMyBookings = async () => {
         if (mockMode || !token) return
         try {
@@ -184,7 +277,30 @@ export default function Page() {
             })
             if (res.ok) {
                 const data = await res.json()
-                if (Array.isArray(data)) setBookings(data)
+                if (Array.isArray(data)) {
+                    setBookings(
+                        data.map((b: any) => {
+                            const { date, time } = formatEventDateTime(b.start_time || b.event_date, b.date)
+                            const seatLabel = b.seat
+                                ? b.seat
+                                : b.row !== undefined && b.column !== undefined
+                                    ? `Row ${b.row} · Seat ${b.column}`
+                                    : Array.isArray(b.seats)
+                                        ? b.seats.map((s: any) => `Row ${s.row} · Seat ${s.column}`).join(' · ')
+                                        : 'Reserved Seat'
+
+                            return {
+                                id: Number(b.id),
+                                event: b.event || b.event_name || `Event #${b.event_id ?? b.id}`,
+                                date: b.date || `${date} · ${time}`,
+                                seat: seatLabel,
+                                room: b.room || 'Main Hall',
+                                price: Number(b.price ?? 0),
+                                status: b.status || 'CONFIRMED',
+                            }
+                        })
+                    )
+                }
             }
         } catch (err) {
             console.error('Failed to fetch bookings:', err)
@@ -201,10 +317,12 @@ export default function Page() {
 
     useEffect(() => {
         if (selectedEvent) {
+            setSelectedSeats([])
             fetchOccupiedSeats(selectedEvent.id)
         }
     }, [selectedEvent])
 
+    // POST /register
     const handleRegister = async () => {
         if (mockMode) {
             showToast('Mock registration complete! Now sign in.', 'success')
@@ -225,7 +343,8 @@ export default function Page() {
                 setIsSignUp(false)
             } else {
                 const data = await res.json().catch(() => ({}))
-                showToast(data.error || data.message || 'Registration failed.')
+                const errMsg = typeof data === 'string' ? data : data.error || data.message || 'Registration failed.'
+                showToast(errMsg)
             }
         } catch (err) {
             showToast('Unable to connect to backend server.')
@@ -234,6 +353,7 @@ export default function Page() {
         }
     }
 
+    // POST /login
     const handleLogin = async () => {
         if (mockMode) {
             setToken('mock-jwt-token')
@@ -274,15 +394,88 @@ export default function Page() {
 
     const handleLogout = () => {
         setToken(null)
+        setBookings([])
         localStorage.removeItem('jwt_token')
         showToast('Signed out successfully.', 'success')
     }
 
-    const filtered = useMemo(() => eventsList.filter((event) => event.name.toLowerCase().includes(search.toLowerCase())), [search, eventsList])
+    // POST /events/create
+    const handleCreateEvent = async () => {
+        if (!token && !mockMode) {
+            setCreateEventOpen(false)
+            setAuthOpen(true)
+            showToast('Please sign in first to create an event')
+            return
+        }
+
+        if (mockMode) {
+            const { date, time } = formatEventDateTime(newEventStartTime)
+            setEventsList((prev) => [
+                ...prev,
+                {
+                    id: Date.now(),
+                    name: newEventName,
+                    room: newEventRoom,
+                    price: Number(newEventPrice) || 100,
+                    date,
+                    time,
+                    color: 'violet',
+                    attendees: '0',
+                },
+            ])
+            setCreateEventOpen(false)
+            showToast('Event created! (Mock)', 'success')
+            return
+        }
+
+        setCreatingEvent(true)
+        try {
+            const startTimeISO = newEventStartTime
+                ? new Date(newEventStartTime).toISOString()
+                : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+
+            const res = await fetch(`${API_URL}/events/create`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    name: newEventName,
+                    room: newEventRoom,
+                    price: Number(newEventPrice),
+                    rows: Number(newEventRows),
+                    columns: Number(newEventCols),
+                    start_time: startTimeISO,
+                }),
+            })
+
+            if (res.ok) {
+                await fetchEvents()
+                setCreateEventOpen(false)
+                setNewEventName('')
+                showToast('Event created successfully!', 'success')
+            } else {
+                const data = await res.json().catch(() => ({}))
+                const errMsg = typeof data === 'string' ? data : data.error || data.message || 'Failed to create event'
+                showToast(errMsg)
+            }
+        } catch (err) {
+            showToast('Network error while creating event')
+        } finally {
+            setCreatingEvent(false)
+        }
+    }
+
+    const filtered = useMemo(
+        () => eventsList.filter((event) => event.name.toLowerCase().includes(search.toLowerCase())),
+        [search, eventsList]
+    )
 
     const toggleSeat = (seat: string) =>
         setSelectedSeats((current) => (current.includes(seat) ? current.filter((item) => item !== seat) : [...current, seat]))
 
+    // POST /events/:id/hold -> POST /bookings (или POST /events/:id/release при ошибке)
     const confirmBooking = async () => {
         if (!selectedEvent || selectedSeats.length === 0) return
 
@@ -310,38 +503,113 @@ export default function Page() {
             return
         }
 
+        setBookingLoading(true)
+        const eventIdNum = Number(selectedEvent.id)
+        const seatsPayload = selectedSeats.map((seat) => {
+            const [row, column] = seat.split('-').map(Number)
+            return { row, column }
+        })
+
+        const headers = {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+        }
+
         try {
+            // Шаг 1: POST /events/:id/hold
+            const holdRes = await fetch(`${API_URL}/events/${eventIdNum}/hold`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    seats: seatsPayload,
+                }),
+            })
+
+            if (!holdRes.ok) {
+                const holdData = await holdRes.json().catch(() => ({}))
+                const errMsg = typeof holdData === 'string' ? holdData : holdData.error || holdData.message || 'Seat unavailable'
+                showToast(`Hold failed: ${errMsg}`)
+                fetchOccupiedSeats(eventIdNum)
+                return
+            }
+
+            // Шаг 2: POST /bookings (числовой event_id + массив seats)
             const res = await fetch(`${API_URL}/bookings`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
+                headers,
                 body: JSON.stringify({
-                    event_id: selectedEvent.id,
-                    seats: selectedSeats,
+                    event_id: eventIdNum,
+                    seats: seatsPayload,
                 }),
             })
 
             const data = await res.json().catch(() => ({}))
 
             if (!res.ok) {
-                showToast(`Booking failed: ${data.error || 'Seat taken'}`)
-                if (selectedEvent) fetchOccupiedSeats(selectedEvent.id)
+                await fetch(`${API_URL}/events/${eventIdNum}/release`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        seats: seatsPayload,
+                    }),
+                }).catch(() => {})
+
+                const errMsg = typeof data === 'string' ? data : data.error || data.message || 'Seat taken'
+                showToast(`Booking failed: ${errMsg}`)
+                fetchOccupiedSeats(eventIdNum)
                 return
             }
 
             await fetchMyBookings()
-            if (selectedEvent) fetchOccupiedSeats(selectedEvent.id)
+            fetchOccupiedSeats(eventIdNum)
             setSelectedSeats([])
             setSelectedEvent(null)
             setActive('bookings')
-            showToast('Tickets booked successfully!', 'success')
+            showToast('Tickets booked! QR code sent to your email.', 'success')
         } catch (err) {
             showToast('Network error while booking seats.')
+        } finally {
+            setBookingLoading(false)
         }
     }
 
+    // POST /bookings/checkin
+    const handleCheckInBooking = async (id: number) => {
+        if (mockMode) {
+            setBookings((current) =>
+                current.map((item) => (item.id === id ? { ...item, status: 'USED' } : item))
+            )
+            showToast('Check-in successful! Ticket marked as USED.', 'success')
+            return
+        }
+
+        if (!token) return
+
+        try {
+            const res = await fetch(`${API_URL}/bookings/checkin`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ booking_id: Number(id) }),
+            })
+
+            const data = await res.json().catch(() => ({}))
+
+            if (res.ok) {
+                await fetchMyBookings()
+                showToast(data.message || 'Check-in successful! Welcome!', 'success')
+            } else {
+                const errMsg = typeof data === 'string' ? data : data.error || 'Check-in failed'
+                showToast(errMsg)
+            }
+        } catch (err) {
+            showToast('Network error during check-in')
+        }
+    }
+
+    // DELETE /bookings/cancel
     const handleCancelBooking = async (id: number) => {
         if (mockMode) {
             setBookings((current) =>
@@ -360,7 +628,7 @@ export default function Page() {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${token}`,
                 },
-                body: JSON.stringify({ booking_id: id }),
+                body: JSON.stringify({ booking_id: Number(id) }),
             })
 
             if (res.ok) {
@@ -404,8 +672,8 @@ export default function Page() {
                         <Ticket />
                     </div>
                     <span className="text-lg font-bold tracking-tight">
-            seat<span className="text-primary">ly</span>
-          </span>
+                        seat<span className="text-primary">ly</span>
+                    </span>
                 </div>
                 <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Workspace</p>
                 <nav className="mt-3 flex flex-col gap-1">
@@ -511,7 +779,7 @@ export default function Page() {
                                 />{' '}
                                 Preview mode
                             </label>
-                            <Button onClick={() => setAuthOpen(true)}>
+                            <Button onClick={() => (token || mockMode ? setCreateEventOpen(true) : setAuthOpen(true))}>
                                 <Plus data-icon="inline-start" />Create event
                             </Button>
                         </div>
@@ -563,11 +831,16 @@ export default function Page() {
                             </div>
                         </>
                     ) : (
-                        <Bookings bookings={bookings} onCancel={handleCancelBooking} />
+                        <Bookings
+                            bookings={bookings}
+                            onCancel={handleCancelBooking}
+                            onCheckIn={handleCheckInBooking}
+                        />
                     )}
                 </div>
             </main>
 
+            {/* Модалка выбора мест */}
             <Dialog open={!!selectedEvent} onOpenChange={(open) => !open && setSelectedEvent(null)}>
                 <DialogContent className="sm:max-w-4xl max-w-[95vw] w-full p-4 sm:p-6">
                     <DialogHeader>
@@ -587,9 +860,9 @@ export default function Page() {
                             <div className="grid grid-cols-[28px_repeat(15,1fr)] gap-2">
                                 {Array.from({ length: 15 }, (_, row) => (
                                     <div key={`row-group-${row}`} className="contents">
-                    <span className="flex items-center justify-center text-[10px] text-muted-foreground font-mono">
-                      {String(row + 1).padStart(2, '0')}
-                    </span>
+                                        <span className="flex items-center justify-center text-[10px] text-muted-foreground font-mono">
+                                            {String(row + 1).padStart(2, '0')}
+                                        </span>
                                         {Array.from({ length: 15 }, (_, col) => {
                                             const id = `${row + 1}-${col + 1}`
                                             const booked = mockMode ? (row * 7 + col * 3) % 11 === 0 : occupiedSeats.includes(id)
@@ -598,7 +871,7 @@ export default function Page() {
                                                 <button
                                                     key={id}
                                                     aria-label={`Row ${row + 1}, seat ${col + 1}${booked ? ', booked' : ''}`}
-                                                    disabled={booked}
+                                                    disabled={booked || bookingLoading}
                                                     onClick={() => toggleSeat(id)}
                                                     className={`size-8 sm:size-9 rounded-md text-xs font-medium transition-transform active:scale-95 ${
                                                         booked
@@ -627,65 +900,159 @@ export default function Page() {
                                 {selectedSeats.map((seat) => `Row ${seat.split('-')[0]}, Seat ${seat.split('-')[1]}`).join(' · ') || 'Your seats will appear here'}
                             </p>
                         </div>
-                        <Button disabled={!selectedSeats.length} onClick={confirmBooking} size="lg" className="w-full sm:w-auto">
-                            Confirm booking · ${((selectedEvent?.price ?? 0) * selectedSeats.length).toFixed(2)} <Check data-icon="inline-end" />
+                        <Button
+                            disabled={!selectedSeats.length || bookingLoading}
+                            onClick={confirmBooking}
+                            size="lg"
+                            className="w-full sm:w-auto"
+                        >
+                            {bookingLoading
+                                ? 'Processing...'
+                                : `Confirm booking · $${((selectedEvent?.price ?? 0) * selectedSeats.length).toFixed(2)}`}
+                            <Check data-icon="inline-end" />
                         </Button>
                     </div>
                 </DialogContent>
             </Dialog>
 
+            {/* Модалка создания мероприятия (POST /events/create) */}
+            <Dialog open={createEventOpen} onOpenChange={setCreateEventOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Create new event</DialogTitle>
+                    </DialogHeader>
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault()
+                            handleCreateEvent()
+                        }}
+                        className="flex flex-col gap-4 pt-2"
+                    >
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">Event name</label>
+                            <Input
+                                value={newEventName}
+                                onChange={(e) => setNewEventName(e.target.value)}
+                                placeholder="Dune: Part Three"
+                                required
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-muted-foreground">Room / Hall</label>
+                                <Input
+                                    value={newEventRoom}
+                                    onChange={(e) => setNewEventRoom(e.target.value)}
+                                    placeholder="Main Hall"
+                                    required
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-muted-foreground">Ticket price ($)</label>
+                                <Input
+                                    type="number"
+                                    min="1"
+                                    value={newEventPrice}
+                                    onChange={(e) => setNewEventPrice(e.target.value)}
+                                    required
+                                />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-muted-foreground">Rows</label>
+                                <Input
+                                    type="number"
+                                    min="1"
+                                    max="30"
+                                    value={newEventRows}
+                                    onChange={(e) => setNewEventRows(e.target.value)}
+                                    required
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-muted-foreground">Seats per row</label>
+                                <Input
+                                    type="number"
+                                    min="1"
+                                    max="30"
+                                    value={newEventCols}
+                                    onChange={(e) => setNewEventCols(e.target.value)}
+                                    required
+                                />
+                            </div>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">Start date & time</label>
+                            <Input
+                                type="datetime-local"
+                                value={newEventStartTime}
+                                onChange={(e) => setNewEventStartTime(e.target.value)}
+                            />
+                        </div>
+                        <Button type="submit" disabled={creatingEvent} className="mt-2 w-full">
+                            {creatingEvent ? 'Creating...' : 'Create event'}
+                        </Button>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Модалка авторизации / регистрации */}
             <Dialog open={authOpen} onOpenChange={setAuthOpen}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
-                        <DialogTitle>Welcome to seatly</DialogTitle>
+                        <DialogTitle>{isSignUp ? 'Create an account' : 'Sign in to seatly'}</DialogTitle>
                     </DialogHeader>
-
-                    <Tabs defaultValue="signin" value={isSignUp ? 'signup' : 'signin'} onValueChange={(val) => setIsSignUp(val === 'signup')}>
-                        <TabsList className="grid w-full grid-cols-2 mb-4">
-                            <TabsTrigger value="signin">Sign In</TabsTrigger>
-                            <TabsTrigger value="signup">Sign Up</TabsTrigger>
-                        </TabsList>
-                    </Tabs>
-
-                    <div className="flex flex-col gap-4">
-                        <p className="text-sm text-muted-foreground">
-                            {isSignUp ? 'Create an account to start booking tickets.' : 'Sign in to manage your events and bookings.'}
-                        </p>
-
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault()
+                            if (isSignUp) handleRegister()
+                            else handleLogin()
+                        }}
+                        className="flex flex-col gap-4 pt-2"
+                    >
                         {isSignUp && (
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-muted-foreground">Username</label>
+                                <Input
+                                    value={username}
+                                    onChange={(e) => setUsername(e.target.value)}
+                                    placeholder="johndoe"
+                                    required
+                                />
+                            </div>
+                        )}
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">Email</label>
                             <Input
-                                placeholder="Username"
-                                type="text"
-                                value={username}
-                                onChange={(e) => setUsername(e.target.value)}
+                                type="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="you@example.com"
+                                required
                             />
-                        )}
-
-                        <Input
-                            placeholder="Email address"
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                        />
-                        <Input
-                            placeholder="Password"
-                            type="password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                        />
-
-                        {isSignUp ? (
-                            <Button onClick={handleRegister} disabled={loading}>
-                                <Plus data-icon="inline-start" />
-                                {loading ? 'Creating account...' : 'Create Account'}
-                            </Button>
-                        ) : (
-                            <Button onClick={handleLogin} disabled={loading}>
-                                <UserRound data-icon="inline-start" />
-                                {loading ? 'Authenticating...' : 'Continue'}
-                            </Button>
-                        )}
-                    </div>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-medium text-muted-foreground">Password</label>
+                            <Input
+                                type="password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="••••••••"
+                                required
+                            />
+                        </div>
+                        <Button type="submit" disabled={loading} className="mt-2 w-full">
+                            {loading ? 'Please wait...' : isSignUp ? 'Create account' : 'Sign in'}
+                        </Button>
+                        <button
+                            type="button"
+                            onClick={() => setIsSignUp((prev) => !prev)}
+                            className="text-center text-xs text-muted-foreground hover:text-foreground"
+                        >
+                            {isSignUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
+                        </button>
+                    </form>
                 </DialogContent>
             </Dialog>
         </div>

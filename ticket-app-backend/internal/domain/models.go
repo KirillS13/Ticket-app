@@ -36,3 +36,11 @@ type Booking struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Status    string    `json:"status"`
 }
+
+type TicketBookedEvent struct {
+	BookingId int64  `json:"booking_id"`
+	EventName string `json:"event_name"`
+	UserEmail string `json:"user_email"`
+	UserId    int64  `json:"user_id"`
+	SeatInfo  string `json:"seat_info"`
+}

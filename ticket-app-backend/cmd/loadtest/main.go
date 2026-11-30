@@ -20,7 +20,7 @@ func main() {
     ]
 }`)
 	content := []byte(`{
-    "seat": [{
+    "seats": [{
         "row": 1,
         "column": 2
     }]
