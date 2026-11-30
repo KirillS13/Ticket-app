@@ -118,11 +118,13 @@ func (service *Service) BookTicket(ctx context.Context, userId int64, eventId in
 	if queryErr != nil {
 		log.Printf("failed to query events: %v", err)
 	}
-	for _, event := range events {
-		event.EventName = eventName
-		event.UserEmail = email
-		if pubErr := publisher.PublishTicketBooked(ctx, event); pubErr != nil {
-			log.Printf("failed to publish event (booking_id=%d): %v", event.BookingId, pubErr)
+	if publisher != nil {
+		for _, event := range events {
+			event.EventName = eventName
+			event.UserEmail = email
+			if pubErr := publisher.PublishTicketBooked(ctx, event); pubErr != nil {
+				log.Printf("failed to publish event (booking_id=%d): %v", event.BookingId, pubErr)
+			}
 		}
 	}
 

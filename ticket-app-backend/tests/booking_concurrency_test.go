@@ -86,7 +86,7 @@ func TestBookingConcurrency(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		go func(userId int64) {
 			defer wg.Done()
-			err := service.BookTicket(context.Background(), userId, int64(EventId), Seats)
+			err := service.BookTicket(context.Background(), userId, int64(EventId), Seats, nil)
 			if err != nil {
 				if errors.Is(err, domain.ErrTicketBooked) || errors.Is(err, domain.NotFound) {
 					failedCount.Add(1)
